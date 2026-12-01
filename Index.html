@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <title>電競賽事實時 BP 系統</title>
+  <style>
+    :root {
+      --bg-dark: #0b0e14;
+      --panel-bg: #141923;
+      --border-color: #263042;
+      --text-main: #f0f4f8;
+      --text-muted: #7a869a;
+      --seat-a: #00a8ff;
+      --seat-b: #ff3b30;
+      --seat-c: #34c759;
+      --seat-d: #af52de;
+      --ban-bg: #1e2229;
+      --ban-text: #6c7586;
+      --pick-highlight: #ffd60a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; }
+    body { background-color: var(--bg-dark); color: var(--text-main); min-height: 100vh; padding-bottom: 130px; }
+    .hud-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 24px; background: linear-gradient(90deg, #101622 0%, #182234 50%, #101622 100%);
+      border-bottom: 1px solid var(--border-color); position: sticky; top: 0; z-index: 50;
+    }
+    .match-title { display: flex; align-items: center; }
+    .badge-round { background: #263042; color: #38bdf8; padding: 6px 14px; border-radius: 6px; font-size: 1.05rem; font-weight: 800; }
+    .status-banner { flex: 1; padding: 0 20px; font-size: 1.1rem; font-weight: 700; color: var(--pick-highlight); text-align: center; }
+    .controls-right { display: flex; align-items: center; gap: 12px; }
+    select.round-selector { background: #1c2433; color: var(--text-main); border: 1px solid #3b4963; padding: 6px 12px; border-radius: 6px; font-size: 0.95rem; cursor: pointer; }
+    .arena-container { max-width: 1400px; margin: 20px auto; padding: 0 16px; }
+    .players-header { display: grid; gap: 12px; margin-bottom: 14px; }
+    .player-card { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px 16px; text-align: center; }
+    .player-card.is-me { border-width: 2px; box-shadow: 0 0 15px rgba(255, 214, 10, 0.25); }
+    .player-seat-tag { font-size: 0.75rem; font-weight: 800; opacity: 0.85; margin-bottom: 4px; }
+    .player-name { font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .player-score-badge { background: rgba(255, 214, 10, 0.15); color: #fde047; border: 1px solid rgba(255, 214, 10, 0.4); padding: 2px 8px; border-radius: 4px; font-size: 0.9rem; font-weight: 800; }
+    .seat-A { border-top: 4px solid var(--seat-a); background: linear-gradient(180deg, rgba(0,168,255,0.18) 0%, var(--panel-bg) 80%); }
+    .seat-B { border-top: 4px solid var(--seat-b); background: linear-gradient(180deg, rgba(255,59,48,0.18) 0%, var(--panel-bg) 80%); }
+    .seat-C { border-top: 4px solid var(--seat-c); background: linear-gradient(180deg, rgba(52,199,89,0.18) 0%, var(--panel-bg) 80%); }
+    .seat-D { border-top: 4px solid var(--seat-d); background: linear-gradient(180deg, rgba(175,82,222,0.18) 0%, var(--panel-bg) 80%); }
+    .steps-wrapper { display: flex; flex-direction: column; gap: 8px; }
+    .step-row { display: grid; gap: 12px; align-items: stretch; }
+    .step-row.active-row { background: rgba(255, 214, 10, 0.06); padding: 6px; margin: -6px; border-radius: 10px; border: 1px dashed rgba(255, 214, 10, 0.4); }
+    .preset-map-banner { grid-column: 1 / -1; background: linear-gradient(90deg, #162238 0%, #1e3152 50%, #162238 100%); border: 1px solid #38bdf8; border-radius: 6px; padding: 10px 16px; display: flex; justify-content: center; align-items: center; gap: 12px; }
+    .preset-tag { background: #0284c7; color: #fff; font-size: 0.85rem; font-weight: 800; padding: 3px 10px; border-radius: 4px; }
+    .preset-map-name { font-size: 1.1rem; font-weight: 800; color: #e0f2fe; }
+    .slot-box { background: var(--panel-bg); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 14px; min-height: 54px; display: flex; flex-direction: column; justify-content: center; position: relative; }
+    .slot-step-num { position: absolute; top: 4px; left: 8px; font-size: 0.7rem; color: var(--text-muted); }
+    .slot-action-label { font-size: 0.75rem; color: #94a3b8; text-align: center; margin-bottom: 4px; }
+    .slot-value { font-size: 1.05rem; font-weight: 700; text-align: center; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .slot-empty { background: rgba(20, 25, 35, 0.35); border: 1px dashed rgba(38, 48, 66, 0.5); opacity: 0.45; }
+    .style-BAN.filled { background-color: var(--ban-bg); border-color: #2f3542; color: var(--ban-text); }
+    .style-BAN.filled .slot-value { color: var(--ban-text); }
+    .anonymous-ban-banner { grid-column: 1 / -1; background-color: var(--ban-bg); border: 1px solid #334155; border-radius: 6px; padding: 12px 16px; min-height: 54px; display: flex; flex-direction: column; justify-content: center; position: relative; }
+    .anonymous-ban-tag { background: #2b3240; color: #94a3b8; padding: 3px 12px; border-radius: 4px; font-size: 0.98rem; border: 1px solid #3f4859; }
+    .private-choice-note { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #334155; font-size: 0.85rem; color: #fbbf24; text-align: center; }
+    .style-PICK.filled, .style-VEHICLE.filled { background: linear-gradient(135deg, #1b2436 0%, #233047 100%); border-color: #475569; }
+    .style-PICK.filled .slot-value { color: #38bdf8; }
+    .style-VEHICLE.filled .slot-value { color: #a3e635; }
+    .style-PICK.mine-exploded { background: linear-gradient(135deg, #450a0a 0%, #7f1d1d 100%); border: 2px solid #ef4444; box-shadow: 0 0 18px rgba(239, 68, 68, 0.65); }
+    .style-PICK.mine-exploded .slot-value { color: #fca5a5; font-weight: 800; }
+    .slot-masked { background: #1c222d; border-color: #f59e0b; color: #fbbf24; }
+    .slot-pending-me { border: 2px solid var(--pick-highlight); box-shadow: 0 0 12px rgba(255, 214, 10, 0.3); }
+    .action-dock { position: fixed; bottom: 0; left: 0; right: 0; background: rgba(16, 22, 34, 0.97); border-top: 2px solid var(--pick-highlight); padding: 12px 24px; display: none; justify-content: center; align-items: center; gap: 16px; z-index: 100; flex-wrap: wrap; }
+    .dock-prompt { font-weight: 800; color: var(--pick-highlight); font-size: 1.05rem; }
+    .choice-group { display: flex; flex-direction: column; gap: 4px; background: #141c2b; padding: 6px 10px; border-radius: 6px; border: 1px solid #334155; }
+    .search-input { background: #0b0e14; color: #fff; border: 1px solid #475569; padding: 6px 10px; border-radius: 4px; font-size: 0.9rem; width: 210px; }
+    .option-select { background: #1e293b; color: #fff; border: 1px solid #38bdf8; padding: 7px 10px; border-radius: 4px; font-size: 0.95rem; width: 210px; }
+    .btn-submit { background: var(--pick-highlight); color: #0b0e14; border: none; padding: 12px 24px; border-radius: 6px; font-size: 1rem; font-weight: 800; cursor: pointer; }
+    .btn-submit:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .loading-overlay { text-align: center; padding: 60px 20px; font-size: 1.2rem; color: #94a3b8; }
+     .slot-box.mine-diamond-penalty {
+   border: 2px solid #ef4444 !important;
+   background: rgba(127, 29, 29, 0.45) !important;
+ }
+ .slot-box.mine-diamond-penalty .slot-value {
+   color: #fca5a5 !important;
+   text-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
+   font-weight: 900;
+ }
+
+  </style>
+</head>
+<body>
+  <header class="hud-header">
+    <div class="match-title"><span class="badge-round" id="lblMatchInfo">載入中...</span></div>
+    <div class="status-banner" id="lblStatusBanner">正在初始化前端腳本...</div>
+    <div class="controls-right">
+      </span>
+      <select class="round-selector" id="selRound" onchange="onRoundChange()"></select>
+    </div>
+  </header>
+  <main class="arena-container" id="arenaMain">
+    <div class="loading-overlay" id="loadingMsg">正在讀取賽程與規則矩陣...</div>
+  </main>
+  <div class="action-dock" id="actionDock">
+    <span class="dock-prompt" id="dockActionTitle">請選擇：</span>
+    <div class="choice-group" id="groupChoice1">
+      <input type="text" class="search-input" id="txtFilter1" placeholder="🔍 搜尋選項 1..." oninput="filterOptionBox(1)">
+      <select class="option-select" id="selChoice1"></select>
+    </div>
+    <div class="choice-group" id="groupChoice2" style="display: none;">
+      <input type="text" class="search-input" id="txtFilter2" placeholder="🔍 搜尋選項 2..." oninput="filterOptionBox(2)">
+      <select class="option-select" id="selChoice2"></select>
+    </div>
+    <button class="btn-submit" id="btnSubmit" onclick="submitChoice()">確認鎖定送出</button>
+  </div>
+   <script>
+    var currentPlayerId = '';
+    var selectedRound = '';
+    var currentStepNum = null;
+    var currentSelectCount = 1;
+    var fullOptionsList = new Array();
+    var isSubmitting = false;
+    var lastStateData = null;
+    var fetchGeneration = 0;
+
+    var pollTimerId = null;
+    var currentIntervalMs = 2000;
+    var lastActivityTime = Date.now();
+    var FAST_INTERVAL = 2000;
+    var IDLE_INTERVAL = 300000;
+    var IDLE_THRESHOLD = 10000;
+
+    function setTextSafe(elId, text) {
+      var el = document.getElementById(elId);
+      if (el) el.textContent = text;
+    }
+
+    function scheduleNextPoll(delayMs) {
+      if (pollTimerId) clearTimeout(pollTimerId);
+      currentIntervalMs = delayMs;
+      pollTimerId = setTimeout(runPollCycle, delayMs);
+    }
+
+    function runPollCycle() {
+      var isIdle = (Date.now() - lastActivityTime) >= IDLE_THRESHOLD;
+      if (document.hidden || isIdle) {
+        fetchState();
+        scheduleNextPoll(IDLE_INTERVAL);
+      } else {
+        fetchState();
+        scheduleNextPoll(FAST_INTERVAL);
+      }
+    }
+
+    function wakeUpPolling() {
+      lastActivityTime = Date.now();
+      if (!document.hidden && currentIntervalMs !== FAST_INTERVAL) {
+        fetchState();
+        scheduleNextPoll(FAST_INTERVAL);
+      }
+    }
+
+    function initApp() {
+      try {
+        setTextSafe('lblStatusBanner', '1. 準備讀取網址參數...');
+        var searchStr = window.location.search || '';
+        if (searchStr.indexOf('id=') !== -1) {
+          var afterId = searchStr.split('id=').pop();
+          var rawId = afterId.split('&').shift();
+          currentPlayerId = decodeURIComponent(rawId.replace(/\+/g, ' ')).trim();
+        }
+        setTextSafe('lblPlayerIdentity', currentPlayerId ? ('操作者：' + currentPlayerId) : '未帶入選手參數');
+        setTextSafe('lblStatusBanner', '2. 身分 [' + (currentPlayerId || '空值') + ']，呼叫後台中...');
+        
+        document.addEventListener('visibilitychange', function() {
+          if (document.hidden) {
+            scheduleNextPoll(IDLE_INTERVAL);
+          } else {
+            wakeUpPolling();
+          }
+        });
+        'mousemove,mousedown,keydown,touchstart,scroll'.split(',').forEach(function(evt) {
+          window.addEventListener(evt, wakeUpPolling, { passive: true });
+        });
+
+        fetchState();
+        scheduleNextPoll(FAST_INTERVAL);
+
+        if (typeof google !== 'undefined' && google.script && google.script.url) {
+          google.script.url.getLocation(function(location) {
+            if (location && location.parameter && location.parameter.id) {
+              var newId = String(location.parameter.id).trim();
+              if (newId && newId !== currentPlayerId) {
+                currentPlayerId = newId;
+                setTextSafe('lblPlayerIdentity', '操作者：' + currentPlayerId);
+                fetchState();
+              }
+            }
+          });
+        }
+      } catch (e) {
+        setTextSafe('lblStatusBanner', '❌ 前端初始化錯誤：' + e.message);
+      }
+    }
+
+    function onRoundChange() {
+      wakeUpPolling();
+      if (pollTimerId) clearTimeout(pollTimerId);
+      fetchGeneration++;
+
+      var selEl = document.getElementById('selRound');
+      selectedRound = selEl ? selEl.value : '';
+      document.getElementById('actionDock').style.display = 'none';
+      setTextSafe('lblStatusBanner', '🔄 正在切換至輪次 ' + selectedRound + '...');
+
+      fetchState();
+      scheduleNextPoll(FAST_INTERVAL);
+    }
+
+    function fetchState() {
+      if (isSubmitting) return;
+      var myGen = fetchGeneration;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          // 若在等待期間玩家已按下了送出按鈕（isSubmitting 為 true 或流水號已推進），直接丟棄這份過期資料
+          if (isSubmitting || myGen !== fetchGeneration) return;
+          if (!res) {
+            setTextSafe('lblStatusBanner', '⚠️ 後台回傳空值');
+            return;
+          }
+          renderUI(res);
+        })
+        .withFailureHandler(function(err) {
+          if (isSubmitting || myGen !== fetchGeneration) return;
+          setTextSafe('lblStatusBanner', '❌ 後台錯誤：' + err.message);
+        })
+        .getMatchState(currentPlayerId, selectedRound);
+    }
+
+    function renderUI(res) {
+            lastStateData = res;
+      if (res.rounds && res.rounds.length !== 0) {
+        var sel = document.getElementById('selRound');
+        var existingVals = Array.from(sel.options).map(function(o) { return o.value; });
+        if (JSON.stringify(existingVals) !== JSON.stringify(res.rounds)) {
+          sel.innerHTML = '';
+          res.rounds.forEach(function(r) {
+            var opt = document.createElement('option');
+            opt.value = r;
+            opt.textContent = '輪次 ' + r;
+            sel.appendChild(opt);
+          });
+        }
+        // 只有在前端尚未選定輪次時，才採用後台預設輪次
+        if (!selectedRound) {
+          selectedRound = (res.matchInfo && res.matchInfo.round) ? res.matchInfo.round : (res.currentRound || '');
+        }
+        if (selectedRound && sel.value !== selectedRound) {
+          sel.value = selectedRound;
+        }
+      }
+
+      if (res.status !== 'OK') {
+        setTextSafe('lblStatusBanner', res.message);
+        document.getElementById('arenaMain').innerHTML = '<div class="loading-overlay">' + res.message + '</div>';
+        document.getElementById('actionDock').style.display = 'none';
+        return;
+      }
+
+      var info = res.matchInfo;
+      setTextSafe('lblMatchInfo', info.round + ' | 場次 ' + info.matchId);
+
+      var activePlayers = info.players.filter(function(p) { return p.name !== ''; });
+      var colCount = activePlayers.length;
+      var gridStyle = 'repeat(' + colCount + ', 1fr)';
+
+      var scoresObj = res.scores || {};
+      var html = '<div class="players-header" style="grid-template-columns: ' + gridStyle + ';">';
+      activePlayers.forEach(function(p) {
+        var isMeClass = (p.seat === info.mySeat) ? ' is-me' : '';
+        var meTag = (p.seat === info.mySeat) ? ' (本人)' : '';
+        var pScore = scoresObj.valueOf()[p.seat];
+        var scoreHtml = (pScore !== undefined && pScore !== '') ? ('<span class="player-score-badge">' + escapeHtml(pScore) + ' 分</span>') : '';
+
+        html += '<div class="player-card seat-' + p.seat + isMeClass + '">';
+        html += '<div class="player-seat-tag">SEAT ' + p.seat + meTag + '</div>';
+        html += '<div class="player-name"><span>' + escapeHtml(p.name) + '</span>' + scoreHtml + '</div>';
+        html += '</div>';
+      });
+      html += '</div>';
+
+      html += '<div class="steps-wrapper">';
+
+      if (res.presetMaps && res.presetMaps.length > 0) {
+        res.presetMaps.forEach(function(mapTitle, idx) {
+          var labelText = (res.presetMaps.length === 1) ? '【首圖】' : ('【首圖 ' + (idx + 1) + '】');
+          var mapDisplay = mapTitle ? escapeHtml(mapTitle) : '（記分板尚未填入預設地圖）';
+          html += '<div class="step-row" style="grid-template-columns: ' + gridStyle + ';">';
+          html += '<div class="preset-map-banner">';
+          html += '<span class="preset-tag">' + labelText + '</span>';
+          html += '<span class="preset-map-name">' + mapDisplay + '</span>';
+          html += '</div></div>';
+        });
+      }
+      // 將連續的「一般公開禁圖 (BAN 且非地雷)」自動分組，實現進行中精簡顯示、完成後合併為獨立總覽橫幅
+      var renderBlocks = new Array();
+      var idx = 0;
+      while (idx < res.steps.length) {
+        var st = res.steps.at(idx);
+        var isPublicBanStep = !st.isAnonymousMineStep && st.cells.some(function(c) {
+          return c.action !== '' && c.uiStyle === 'BAN';
+        });
+
+        if (isPublicBanStep) {
+          var groupSteps = new Array();
+          while (idx < res.steps.length) {
+            var nextSt = res.steps.at(idx);
+            var nextIsPublicBan = !nextSt.isAnonymousMineStep && nextSt.cells.some(function(c) {
+              return c.action !== '' && c.uiStyle === 'BAN';
+            });
+            if (nextIsPublicBan) {
+              groupSteps.push(nextSt);
+              idx++;
+            } else {
+              break;
+            }
+          }
+          renderBlocks.push({ type: 'PUBLIC_BAN_GROUP', steps: groupSteps });
+        } else {
+          renderBlocks.push({ type: 'SINGLE_STEP', step: st });
+          idx++;
+        }
+      }
+
+      renderBlocks.forEach(function(blk) {
+        if (blk.type === 'PUBLIC_BAN_GROUP') {
+          var allGroupDone = blk.steps.every(function(s) { return s.isComplete; });
+          if (allGroupDone) {
+            // 該段公開禁圖流程已結束（下一步已非公開禁圖）：合併為獨立總覽橫幅並保留個人紀錄
+            var allBannedMaps = new Array();
+            var myBannedMaps = new Array();
+            blk.steps.forEach(function(s) {
+              s.cells.forEach(function(c) {
+                if (c.uiStyle === 'BAN' && c.isFilled && c.value !== '') {
+                  allBannedMaps.push(c.value);
+                  if (c.seat === info.mySeat) {
+                    myBannedMaps.push(c.value);
+                  }
+                }
+              });
+            });
+
+            var firstNum = blk.steps.at(0).stepNumber;
+            var lastNum = blk.steps.at(blk.steps.length - 1).stepNumber;
+            var stepTag = (firstNum === lastNum) ? ('#' + firstNum) : ('#' + firstNum + '~#' + lastNum);
+            var tagsHtml = allBannedMaps.length > 0
+              ? allBannedMaps.map(function(m) { return '<span class="anonymous-ban-tag">' + escapeHtml(m) + '</span>'; }).join('')
+              : '<span style="color:#64748b;">無</span>';
+            var myNoteHtml = myBannedMaps.length > 0
+              ? ('<div class="private-choice-note">👁️ 您禁用的地圖：' + escapeHtml(myBannedMaps.join(' / ')) + '</div>')
+              : '';
+
+            html += '<div class="step-row" style="grid-template-columns: ' + gridStyle + ';">';
+            html += '<div class="anonymous-ban-banner" style="border-color: rgba(239, 68, 68, 0.5); background: rgba(127, 29, 29, 0.22);">';
+            html += '<span class="slot-step-num">' + stepTag + '</span>';
+            html += '<div class="slot-action-label" style="color:#fca5a5;">🚫 公開禁用地圖總覽</div>';
+            html += '<div class="slot-value" style="flex-wrap:wrap; gap:6px; justify-content:center;">' + tagsHtml + '</div>';
+            html += myNoteHtml;
+            html += '</div></div>';
+          } else {
+            // 進行中狀態：收集本群組「目前已填寫」的公開禁用地圖，即時顯示在當前操作列上方
+            var curBannedMaps = new Array();
+            blk.steps.forEach(function(s) {
+              s.cells.forEach(function(c) {
+                if (c.uiStyle === 'BAN' && c.isFilled && c.value !== '') {
+                  curBannedMaps.push(c.seat + '：' + c.value);
+                }
+              });
+            });
+
+            if (curBannedMaps.length > 0) {
+              var liveTagsHtml = curBannedMaps.map(function(item) {
+                return '<span class="anonymous-ban-tag">' + escapeHtml(item) + '</span>';
+              }).join('');
+              html += '<div class="step-row" style="grid-template-columns: ' + gridStyle + '; margin-bottom: -4px;">';
+              html += '<div class="anonymous-ban-banner" style="padding: 8px 14px; border-color: rgba(239, 68, 68, 0.35); background: rgba(127, 29, 29, 0.15);">';
+              html += '<div class="slot-action-label" style="color:#fca5a5; margin-bottom: 4px;">🚫 本輪目前已公開禁用</div>';
+              html += '<div class="slot-value" style="flex-wrap:wrap; gap:6px; justify-content:center;">' + liveTagsHtml + '</div>';
+              html += '</div></div>';
+            }
+
+            var activeStepInGroup = blk.steps.find(function(s) { return String(s.stepNumber) === String(res.currentStep); })
+              || blk.steps.find(function(s) { return !s.isComplete; })
+              || blk.steps.at(0);
+            html += renderSingleStepRow(activeStepInGroup, activePlayers, gridStyle, info.mySeat, res.currentStep);
+          }
+        } else {
+          html += renderSingleStepRow(blk.step, activePlayers, gridStyle, info.mySeat, res.currentStep);
+        }
+      });
+
+      html += '</div>';
+      document.getElementById('arenaMain').innerHTML = html;
+
+      var dock = document.getElementById('actionDock');
+      if (res.currentStep === 'FINISHED') {
+        setTextSafe('lblStatusBanner', '✅ 本場次 BP 流程已全部完成！');
+        dock.style.display = 'none';
+      } else if (res.canOperate) {
+        currentStepNum = res.currentStep;
+        currentSelectCount = res.selectCount || 1;
+        var promptSuffix = (currentSelectCount > 1) ? (' (需選 ' + currentSelectCount + ' 項)') : '';
+        setTextSafe('lblStatusBanner', '🔥 第 ' + res.currentStep + ' 步：輪到您進行【' + res.activeAction + '】' + promptSuffix + '！');
+        setTextSafe('dockActionTitle', '第 ' + res.currentStep + ' 步【' + res.activeAction + '】' + promptSuffix + '：');
+        
+        var grp2 = document.getElementById('groupChoice2');
+        if (grp2) grp2.style.display = (currentSelectCount >= 2) ? 'flex' : 'none';
+
+        var newOptionsJson = JSON.stringify(res.options);
+        if (JSON.stringify(fullOptionsList) !== newOptionsJson) {
+          fullOptionsList = res.options;
+          var f1 = document.getElementById('txtFilter1');
+          var f2 = document.getElementById('txtFilter2');
+          if (f1) f1.value = '';
+          if (f2) f2.value = '';
+          renderSingleSelect('selChoice1', fullOptionsList, 0);
+          renderSingleSelect('selChoice2', fullOptionsList, 1);
+        }
+        dock.style.display = 'flex';
+      } else if (res.isWaitingScoreboard) {
+        setTextSafe('lblStatusBanner', '⏳ 第 ' + res.currentStep + ' 步：等待上一局全員成績結算以判定第二名選圖權...');
+        dock.style.display = 'none';
+      } else {
+        setTextSafe('lblStatusBanner', '⏳ 第 ' + res.currentStep + ' 步進行中，等待其他選手操作...');
+        dock.style.display = 'none';
+      }
+    }
+    function renderSingleStepRow(stepObj, activePlayers, gridStyle, mySeat, currentStep) {
+      var isActiveRow = (String(stepObj.stepNumber) === String(currentStep));
+      var rowHtml = '<div class="step-row' + (isActiveRow ? ' active-row' : '') + '" style="grid-template-columns: ' + gridStyle + ';">';
+
+      if (stepObj.isAnonymousMineStep && stepObj.isComplete) {
+        var bannedArr = stepObj.bannedList || new Array();
+        var unlockedArr = stepObj.unlockedList || new Array();
+        var bannerContent = '';
+
+        if (bannedArr.length === 0 && unlockedArr.length === 0) {
+          bannerContent = '<span style="color: #64748b; font-style: italic;">本輪無任何地圖狀態改變</span>';
+        } else {
+          if (bannedArr.length > 0) {
+            bannerContent += '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center;">';
+            bannerContent += '<span style="color:#94a3b8; font-size:0.85rem;">🔒 本局被禁用：</span>';
+            bannerContent += bannedArr.map(function(m) {
+              return '<span class="anonymous-ban-tag">' + escapeHtml(m) + '</span>';
+            }).join('');
+            bannerContent += '</div>';
+          }
+          if (unlockedArr.length > 0) {
+            bannerContent += '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:4px;">';
+            bannerContent += '<span style="color:#34d399; font-size:0.85rem;">🔓 本局被解封：</span>';
+            bannerContent += unlockedArr.map(function(m) {
+              return '<span class="anonymous-ban-tag" style="border-color:#10b981; color:#6ee7b7;">' + escapeHtml(m) + '</span>';
+            }).join('');
+            bannerContent += '</div>';
+          }
+        }
+
+        var privateHtml = '';
+        if (stepObj.myPrivateChoice) {
+          privateHtml = '<div class="private-choice-note">👁️ 您的選擇（僅自己可見）：' + escapeHtml(stepObj.myPrivateChoice) + '</div>';
+        }
+
+        rowHtml += '<div class="anonymous-ban-banner">';
+        rowHtml += '<span class="slot-step-num">#' + stepObj.stepNumber + '</span>';
+        rowHtml += '<div class="slot-action-label">💣 匿名地圖池變動結算</div>';
+        rowHtml += '<div class="slot-value" style="flex-direction:column;">' + bannerContent + '</div>';
+        rowHtml += privateHtml;
+        rowHtml += '</div>';
+      } else {
+        activePlayers.forEach(function(p) {
+          var cell = stepObj.cells.find(function(c) { return c.seat === p.seat; });
+          if (!cell || cell.action === '') {
+            rowHtml += '<div class="slot-box slot-empty"><span class="slot-step-num">#' + stepObj.stepNumber + '</span></div>';
+          } else {
+            var classes = 'slot-box style-' + cell.uiStyle;
+            if (cell.isFilled) classes += ' filled';
+            if (cell.isMasked) classes += ' slot-masked';
+            if (cell.isMineExploded) classes += ' mine-exploded';
+            if (cell.isMineDiamondPenalty) classes += ' mine-diamond-penalty';
+            if (isActiveRow && p.seat === mySeat && !cell.isFilled) classes += ' slot-pending-me';
+
+            var displayText = cell.isFilled ? escapeHtml(cell.value) : (isActiveRow ? '等待選擇...' : '—');
+            rowHtml += '<div class="' + classes + '">';
+            rowHtml += '<span class="slot-step-num">#' + stepObj.stepNumber + '</span>';
+            rowHtml += '<div class="slot-action-label">' + escapeHtml(cell.action) + '</div>';
+            rowHtml += '<div class="slot-value">' + displayText + '</div>';
+            rowHtml += '</div>';
+          }
+        });
+      }
+      rowHtml += '</div>';
+      return rowHtml;
+    }
+
+    function renderSingleSelect(selectId, list, defaultIdx) {
+      var sel = document.getElementById(selectId);
+      if (!sel) return;
+      sel.innerHTML = '';
+      list.forEach(function(item) {
+        var opt = document.createElement('option');
+        opt.value = item;
+        opt.textContent = item;
+        sel.appendChild(opt);
+      });
+      if (defaultIdx > 0 && sel.options.length > defaultIdx) {
+        sel.selectedIndex = defaultIdx;
+      }
+    }
+
+    function filterOptionBox(boxNum) {
+      wakeUpPolling();
+      var inputEl = document.getElementById('txtFilter' + boxNum);
+      var keyword = inputEl ? inputEl.value.trim().toLowerCase() : '';
+      var filtered = fullOptionsList.filter(function(item) {
+        return item.toLowerCase().includes(keyword);
+      });
+      renderSingleSelect('selChoice' + boxNum, filtered, 0);
+    }
+
+    function submitChoice() {
+      wakeUpPolling();
+      if (pollTimerId) clearTimeout(pollTimerId);
+      fetchGeneration++;
+
+      var val1 = document.getElementById('selChoice1').value;
+      var val2 = document.getElementById('selChoice2').value;
+      var finalChoice = val1;
+
+      if (currentSelectCount >= 2) {
+        if (!val1 || !val2) { alert('請選擇兩個有效項目！'); return; }
+        if (val1 === val2) { alert('⚠️ 兩個選項不能重複，請選擇不同的地圖！'); return; }
+        finalChoice = val1 + ' / ' + val2;
+      } else {
+        if (!val1) { alert('請先選擇一個有效項目！'); return; }
+      }
+
+      // 樂觀 UI 更新：0.01 秒內立刻隱藏操作列並將自己的選擇畫上畫面
+      document.getElementById('actionDock').style.display = 'none';
+      if (lastStateData && lastStateData.status === 'OK') {
+        var mySeat = lastStateData.matchInfo.mySeat;
+        var stObj = lastStateData.steps.find(function(s) { return Number(s.stepNumber) === Number(currentStepNum); });
+        if (stObj) {
+          var myCell = stObj.cells.find(function(c) { return c.seat === mySeat; });
+          if (myCell) {
+            myCell.value = finalChoice;
+            myCell.isFilled = true;
+          }
+          stObj.myPrivateChoice = finalChoice;
+        }
+        lastStateData.canOperate = false;
+        renderUI(lastStateData);
+      }
+
+      isSubmitting = true;
+      google.script.run
+        .withSuccessHandler(function(res) {
+          isSubmitting = false;
+          if (res.success) {
+            fullOptionsList = new Array();
+            fetchState();
+            scheduleNextPoll(FAST_INTERVAL);
+          } else {
+            alert('⚠️ ' + res.message);
+            fetchState();
+            scheduleNextPoll(FAST_INTERVAL);
+          }
+        })
+        .withFailureHandler(function(err) {
+          isSubmitting = false;
+          alert('❌ 送出失敗：' + err.message);
+          fetchState();
+          scheduleNextPoll(FAST_INTERVAL);
+        })
+        .submitPlayerChoice(currentPlayerId, selectedRound, currentStepNum, finalChoice);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    window.addEventListener('load', initApp);
+  </script>
+</body>
+</html>
